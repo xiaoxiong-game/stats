@@ -41,7 +41,7 @@
   // 所以两个版本填同一个地址，由接收端按请求来源区分版本。正式部署时填写；留空即不发送；不认识的网址（例如别人转载）一律不发送。
   var ENDPOINT = { gh: 'https://bear-stats-4506c3ee.azurewebsites.net/api/e', qd: '' };
   // 版本号：游戏页里占位代码给的发行号后面加上本文件的版本，后台据此分开新旧两种编号
-  var G = B.g, URL_ = B.u || ENDPOINT[ED] || '', BUILD = (String(B.b || '').slice(0, 20) + '+c2').slice(0, 24);
+  var G = B.g, URL_ = B.u || ENDPOINT[ED] || '', BUILD = (String(B.b || '').slice(0, 20) + '+c3').slice(0, 24);
 
   /* ---------- 各作品的结构配置（只写页面结构和游戏写好的编号，不含文字） ----------
    * deep：地址 # 后面认到第几段（正则，从头匹配，匹配到的部分就是界面编号的路由）；不在这里的路由只记第一段。
@@ -57,7 +57,8 @@
         'qc.html': 'vol/\\d+|doc/\\w+',
         'web.html': 'bbs/(u|b)/[^/]{1,16}|weibo/u2/[^/]{1,16}|weibo/u/songmama(/\\w+)?|weibo/hot|portal/(a|doc)/\\w+|history/other|mp/notice|(news|a|bbs|portal|qzone|qzw|cloud|jwt|oajwt|pdf)/\\w+'
       },
-      vary: [['wechat.html', '.wxlogin2', '~login'], ['qc.html', '.qc-login', '~login']],
+      // QQ 窗口地址不变：登录页、找回密码、登录后的面板（宋晴的号有三组好友，X 的号有两组）各算一页
+      vary: [['wechat.html', '.wxlogin2', '~login'], ['qc.html', '.qc-login', '~login'], ['qq.html', '#qqf', '~login'], ['qq.html', '#qqr', '~forgot'], ['qq.html', '.qq-main .qq-grp + .qq-grp + .qq-grp', '~song'], ['qq.html', '.qq-main', '~x']],
       ctx: '.bm-box', skip: '.toast11'
     },
     xiaoming: {
@@ -77,7 +78,8 @@
       ctx: '.xm-lightbox', skip: 'a.notice', extra: '.bubble.voice'
     },
     // 冬夜流星的大图能左右翻：「是什么」看当前显示的那张图，不看打开它的那一下
-    liuxing: { ctx: '.ph-lightbox,.e3-modal', ctximg: '.ph-lightbox', skip: '#v2-toasts', extra: '.e3-book' },
+    // 冬夜流星的界面编号是游戏自己报的；同一个编号下换成「找回密码」表单时（警务通），编号后面加 ~forgot
+    liuxing: { ctx: '.ph-lightbox,.e3-modal', ctximg: '.ph-lightbox', skip: '#v2-toasts', extra: '.e3-book', svary: [['form[data-secq]', '~forgot']] },
     // 个人站小剧场：「是哪一集」看目录里当前选中的那一集（选集按钮上游戏写好的序号）
     portfolio: { ctx: '#theater,dialog.codebox', idf: '^(\\d+)-', ctxid: { '#theater': ['#theater .episode[aria-pressed=true]', 'data-num'] } }
   };
@@ -200,6 +202,9 @@
     if (FACTV) { var fv = get(ls, 'bear.f.' + G); if (fv && fv[FACTV]) s += '~' + fv[FACTV]; }
     return s;
   }
+  // 游戏自己报的界面编号，按 svary 再分（页面上出现某个结构时加后缀）
+  var XK = '', SVARY = CFG.svary || [];
+  function svar(k) { for (var i = 0; i < SVARY.length; i++) { try { if (d.querySelector(SVARY[i][0])) return k + SVARY[i][1]; } catch (e) {} } return k; }
   function autoKey(hash) {
     if (hash == null) hash = location.hash;
     var k = FILE, q = B.idq && /^(game|read)\.html$/.test(FILE) ? (location.search.match(/[?&]id=([\w-]{1,32})/) || [])[1] : '';
@@ -414,7 +419,7 @@
   var sawHash = false;
   for (var i = 0; i < queued.length; i++) {
     var it = queued[i], t = tOf(it[0]);
-    if (it[1] === 'screen') view(it[2], t);
+    if (it[1] === 'screen') { XK = String(it[2] || ''); view(XK, t); }
     else if (it[1] === 'h') { sawHash = true; if (!explicit) view(autoKey(it[2]), t); }
     else if (it[1] === 'p') fact(it[2], it[3], it[4], t);
     else if (it[1] === 'init') init(it[2], t);
@@ -424,9 +429,10 @@
     else if (it[1] === 'e') errLog(it[2], it[3], it[4], t);
   }
   if (!explicit) view(autoKey(), sawHash ? null : 0);
+  else if (XK) view(svar(XK));
   B.live = 1;
   B.p = timed('p', function (type, k, n) { fact(type, k, n); });
-  B.screen = timed('screen', function (k) { explicit = true; view(k); });
+  B.screen = timed('screen', function (k) { explicit = true; XK = String(k || ''); view(svar(XK)); });
   B.init = timed('init', function (o) { init(o); });
   B.off = function () { try { ss.setItem('bear.x', '1'); } catch (e) {} dead = true; Q = []; };
   put(ss, 'bear.w', WIN);
@@ -442,8 +448,8 @@
     var k = tryKey(t); if (k) push('try', null, k);
   }), opt);
   // 同一个地址、不同画面（登录页、问题页）：画面换了但地址没变时，重新判断一次界面编号（只在配置了的页面上看）
-  if (VARY.length && w.MutationObserver && d.body) {
-    var mo2 = new MutationObserver(timed('vary', function () { if (!explicit) view(autoKey()); }));
+  if ((VARY.length || SVARY.length) && w.MutationObserver && d.body) {
+    var mo2 = new MutationObserver(timed('vary', function () { if (!explicit) view(autoKey()); else if (XK) view(svar(XK)); }));
     mo2.observe(d.body, { childList: true, subtree: true });
   }
   w.addEventListener('hashchange', timed('hash', function () { if (!explicit) view(autoKey()); }), opt);
